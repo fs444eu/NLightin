@@ -1,0 +1,35 @@
+﻿NLightin 0.1.0
+
+RU  Установка: запустите setup.exe и нажмите «Установить».
+    Программа будет установлена в C:\Program Files\NLightin вместе с OpenRGB,
+    ярлыки появятся в меню «Пуск» и на рабочем столе.
+    Подсветка ОЗУ и части материнских плат требует драйвер PawnIO (pawnio.eu).
+    Закройте MSI Center / Mystic Light и другие RGB-программы — они занимают
+    те же контроллеры.
+    Удаление: Параметры → Приложения → NLightin.
+
+UK  Встановлення: запустіть setup.exe і натисніть «Встановити».
+    Програму буде встановлено в C:\Program Files\NLightin разом з OpenRGB,
+    ярлики з'являться в меню «Пуск» і на робочому столі.
+    Для підсвітки ОЗП і частини материнських плат потрібен драйвер PawnIO (pawnio.eu).
+    Видалення: Параметри → Застосунки → NLightin.
+
+ES  Instalación: ejecuta setup.exe y pulsa «Instalar».
+    La aplicación se instala en C:\Program Files\NLightin junto con OpenRGB,
+    con accesos directos en el menú Inicio y el escritorio. La RAM y algunas placas
+    base también necesitan el controlador PawnIO (pawnio.eu). Cierra MSI Center / Mystic Light y otras
+    aplicaciones RGB: ocupan los mismos controladores.
+    Desinstalación: Configuración → Aplicaciones → NLightin.
+
+ZH  安装：运行 setup.exe，然后点击“安装”。
+    应用将与 OpenRGB 一起安装到 C:\Program Files\NLightin，并在“开始”菜单
+    和桌面创建快捷方式。内存和部分主板还需要 PawnIO 驱动程序 (pawnio.eu)。
+    请关闭 MSI Center / Mystic Light 和其他 RGB 应用，它们占用相同的控制器。
+    卸载：设置 → 应用 → NLightin。
+
+EN  Install: run setup.exe and click "Install".
+    The app goes to C:\Program Files\NLightin together with OpenRGB, with
+    Start menu and desktop shortcuts. RAM and some motherboards also need the
+    PawnIO driver (pawnio.eu). Close MSI Center / Mystic Light and other RGB
+    apps — they hold the same controllers.
+    Uninstall: Settings → Apps → NLightin.

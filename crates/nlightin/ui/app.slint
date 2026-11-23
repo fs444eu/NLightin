@@ -1,0 +1,1310 @@
+// NLightin window: top bar (logo, OpenRGB status, rescan, all off, settings), device
+// list + profiles on the left, the selected device on the right (live LED preview,
+// effect chips, colour, brightness, speed, direction, zones, ARGB headers), status bar,
+// dialogs and toasts. All state lives in Rust (main.rs); this file only draws it and
+// reports gestures back.
+
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Theme, Motion, T } from "@scope/theme.slint";
+import { Icon } from "@scope/icon.slint";
+import { TipBox, HoverRect, Btn, TextBtn, ToolButton, Field, Segmented, Chip, Toggle, StripSlider, PlainSlider, LinearProgress, Swatch, Toast, ScopeDialog, DlgAction, Label } from "@scope/controls.slint";
+import { AccentPicker, PickerBridge, PickerView } from "@scope/picker.slint";
+
+export { Theme, T, PickerBridge, PickerView, DlgAction, Palette }
+
+// Small round marker of an effect: colour, rainbow ring or empty ring.
+export struct Marker {
+    kind: string, // color | rainbow | off
+    tint: color,
+}
+
+export struct ListItem {
+    kind: string, // label | row | none | profile | add
+    icon: string,
+    title: string,
+    sub: string,
+    marker: Marker,
+    indent: bool,
+    selected: bool,
+}
+
+export struct MsgBtn {
+    text: string,
+    primary: bool,
+    icon: string,
+}
+
+export struct Preset {
+    tint: color,
+    hex: string,
+    on: bool,
+}
+
+export struct ZoneRow {
+    tint: color,
+    title: string,
+    sub: string,
+}
+
+export struct ChipItem {
+    text: string,
+    icon: string,
+    on: bool,
+}
+
+export struct Dot {
+    tint: color,
+    on: bool,
+}
+
+export struct PreviewRow {
+    title: string,
+    dots: [Dot],
+    count: int,
+}
+
+export struct HeaderRow {
+    name: string,
+    leds: string,
+    zero: bool,
+    hint: string,
+    chips: [ChipItem],
+}
+
+export struct CalCh {
+    text: string,
+    tint: color,
+    on: bool,
+    pct: float,
+}
+
+export global Ui {
+    // ---- top bar / status bar
+    in property <color> status-dot;
+    in property <string> status-text;
+    in property <bool> ready;
+    in property <string> status-left;
+    in property <string> status-admin;
+    in property <bool> admin;
+    // ---- list
+    in property <[ListItem]> list;
+    // ---- detail: connecting | message | device | zone
+    in property <string> view: "connecting";
+    in property <string> progress;
+    in property <string> msg-icon;
+    in property <string> msg-title;
+    in property <string> msg-body;
+    in property <string> msg-extra;
+    in property <[MsgBtn]> msg-buttons;
+    in property <string> hd-icon;
+    in property <string> hd-title;
+    in property <string> hd-sub;
+    in property <bool> hd-cal;
+    in property <bool> hd-save;
+    in property <[string]> banners;
+    in-out property <string> zone-name;
+    in property <string> zone-hint;
+    in property <bool> show-color;
+    in property <color> color;
+    in-out property <string> color-hex;
+    in property <float> hue;
+    in property <float> sat;
+    in property <color> hue-thumb;
+    in property <color> sat-full;
+    in property <[Preset]> presets;
+    in property <bool> show-bright;
+    in property <float> bright: 100;
+    in property <bool> show-zones;
+    in property <bool> split;
+    in property <string> split-sub;
+    in property <[ZoneRow]> zone-rows;
+    in property <bool> show-effects;
+    in property <[ChipItem]> chips;
+    in property <[PreviewRow]> preview;
+    in property <bool> show-speed;
+    in property <float> speed: 50;
+    in property <[string]> dir-options;
+    in property <int> dir-current;
+    in property <[HeaderRow]> headers;
+    in property <string> headers-help;
+    in property <string> footnote;
+    // ---- dialogs
+    in property <string> dialog;
+    in property <bool> picker-open;
+    in property <int> set-mode;
+    in property <int> set-accent;
+    in property <bool> set-color;
+    in property <color> set-swatch;
+    in property <bool> set-can-reset;
+    in property <int> set-lang;
+    in property <bool> set-autostart;
+    in property <bool> set-peripherals;
+    in property <bool> set-demo;
+    in property <string> set-openrgb;
+    in property <string> set-pawn;
+    in property <bool> set-pawn-ok;
+    in property <string> set-admin;
+    in property <string> set-about;
+    in-out property <string> profile-name;
+    in property <string> cal-body;
+    in property <[CalCh]> cal;
+    // ---- toast
+    in property <bool> toast-shown;
+    in property <string> toast-text;
+    in property <bool> toast-ok: true;
+
+    callback rescan();
+    callback all-off();
+    callback open-settings();
+    callback list-clicked(int);
+    callback profile-delete(int);
+    callback msg-button(int);
+    callback cal-open();
+    callback save-device();
+    callback banner-setup(int);
+    callback zone-name-commit(string);
+    callback color-moved(float, float);
+    callback color-released(float, float);
+    callback hex-accepted(string);
+    callback preset(int);
+    callback bright-released(float);
+    callback split-toggled(bool);
+    callback zone-open(int);
+    callback chip(int);
+    callback speed-released(float);
+    callback dir-picked(int);
+    callback header-commit(int, string);
+    callback header-chip(int, int);
+    callback dialog-close();
+    callback set-mode-picked(int);
+    callback set-accent-picked(int);
+    callback set-lang-picked(int);
+    callback set-change();
+    callback set-reset();
+    callback set-autostart-toggled(bool);
+    callback set-peripherals-toggled(bool);
+    callback set-demo-toggled(bool);
+    callback get-pawnio();
+    callback profile-save(string);
+    callback cal-toggle(int);
+    callback cal-moved(int, float);
+    callback cal-released(int, float);
+    callback cal-ok();
+    callback cal-again();
+    callback cal-close();
+    callback picker-apply();
+    callback picker-cancel();
+    callback key(KeyEvent) -> bool;
+}
+
+component Logo inherits Image {
+    in property <length> size: 32px;
+    width: self.size;
+    height: self.size;
+    source: @image-url("../../../assets/logos/nlightin.svg");
+    image-rendering: smooth;
+}
+
+component MarkerDot inherits Rectangle {
+    in property <Marker> m;
+    in property <length> size: 14px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.m.kind == "color" ? root.m.tint : root.m.kind == "rainbow" ? @conic-gradient(#FF2D2D 0deg, #FFC400 60deg, #7CFF3A 120deg, #00E5FF 180deg, #2F6BFF 240deg, #E040FB 300deg, #FF2D2D 360deg) : transparent;
+    border-width: root.m.kind == "off" ? 1.5px : root.m.kind == "color" ? 1px : 0px;
+    border-color: root.m.kind == "off" ? Theme.tertiary : Theme.text.with-alpha(0.15);
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    alignment: start;
+    Label {
+        text: root.title;
+    }
+    @children
+}
+
+// Icon, title, body and buttons in the middle of the detail pane.
+component MessageView inherits VerticalLayout {
+    alignment: center;
+    spacing: 10px;
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            name: Ui.msg-icon;
+            size: 44px;
+            color: Theme.tertiary;
+        }
+    }
+    Text {
+        text: Ui.msg-title;
+        font-size: 18px;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+    }
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            width: min(520px, root.width - 48px);
+            text: Ui.msg-body;
+            font-size: 13px;
+            color: Theme.secondary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if Ui.msg-extra != "": HorizontalLayout {
+        alignment: center;
+        TextInput {
+            width: min(520px, root.width - 48px);
+            text: Ui.msg-extra;
+            read-only: true;
+            single-line: false;
+            wrap: word-wrap;
+            font-size: 12px;
+            color: Theme.tertiary;
+            horizontal-alignment: center;
+        }
+    }
+    Rectangle {
+        height: 6px;
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        for b[i] in Ui.msg-buttons: Btn {
+            text: b.text;
+            primary: b.primary;
+            icon: b.icon;
+            clicked => { Ui.msg-button(i); }
+        }
+    }
+}
+
+component ColourPicker inherits VerticalLayout {
+    spacing: 14px;
+    HorizontalLayout {
+        spacing: 16px;
+        Rectangle {
+            width: 64px;
+            height: 64px;
+            y: 0;
+            border-radius: 10px;
+            background: Ui.color;
+            border-width: 1px;
+            border-color: Theme.text.with-alpha(0.12);
+            animate background { duration: Motion.fast; }
+        }
+        VerticalLayout {
+            spacing: 10px;
+            horizontal-stretch: 1;
+            FlexboxLayout {
+                spacing: 8px;
+                for p[i] in Ui.presets: Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 13px;
+                    background: p.tint;
+                    border-width: p.on ? 2px : 1px;
+                    border-color: p.on ? Theme.accent : Theme.text.with-alpha(0.15);
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Ui.preset(i); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: "HEX";
+                    font-size: 12px;
+                    color: Theme.tertiary;
+                    vertical-alignment: center;
+                }
+                Field {
+                    width: 120px;
+                    text <=> Ui.color-hex;
+                    accepted(t) => { Ui.hex-accepted(t); }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            width: 90px;
+            text: T.s("Hue");
+            font-size: 12px;
+            color: Theme.secondary;
+            vertical-alignment: center;
+        }
+        StripSlider {
+            horizontal-stretch: 1;
+            value: Ui.hue;
+            thumb: Ui.hue-thumb;
+            strip: @linear-gradient(90deg, #FF0000 0%, #FFFF00 16.7%, #00FF00 33.3%, #00FFFF 50%, #0000FF 66.7%, #FF00FF 83.3%, #FF0000 100%);
+            moved(v) => { Ui.color-moved(v, Ui.sat); }
+            released(v) => { Ui.color-released(v, Ui.sat); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            width: 90px;
+            text: T.s("Saturation");
+            font-size: 12px;
+            color: Theme.secondary;
+            vertical-alignment: center;
+        }
+        StripSlider {
+            horizontal-stretch: 1;
+            value: Ui.sat;
+            thumb: Ui.color;
+            strip: @linear-gradient(90deg, #FFFFFF 0%, Ui.sat-full 100%);
+            moved(v) => { Ui.color-moved(Ui.hue, v); }
+            released(v) => { Ui.color-released(Ui.hue, v); }
+        }
+    }
+}
+
+component PreviewBox inherits Rectangle {
+    background: Theme.bg;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.divider;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        if Ui.preview.length == 0: Text {
+            text: T.s("No devices");
+            font-size: 12px;
+            color: Theme.secondary;
+        }
+        for row in Ui.preview: HorizontalLayout {
+            spacing: 12px;
+            Text {
+                width: 170px;
+                text: row.title;
+                font-size: 12px;
+                color: Theme.secondary;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if row.count == 0: Text {
+                horizontal-stretch: 1;
+                text: T.s("0 LEDs — not set, fans here stay dark");
+                font-size: 12px;
+                color: Theme.orange;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            if row.count > 0: FlexboxLayout {
+                horizontal-stretch: 1;
+                spacing: 5px;
+                for d in row.dots: Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: d.on ? d.tint : transparent;
+                    border-width: d.on ? 0px : 1px;
+                    border-color: Theme.divider;
+                }
+            }
+        }
+    }
+}
+
+component SwitchRow inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> sub;
+    in property <bool> checked;
+    callback toggled(bool);
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        alignment: center;
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.sub;
+            font-size: 12px;
+            color: Theme.secondary;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Toggle {
+            checked: root.checked;
+            toggled(v) => { root.toggled(v); }
+        }
+    }
+}
+
+component DeviceView inherits ScrollView {
+    VerticalLayout {
+        width: parent.width;
+        alignment: start;
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 24px;
+        padding-bottom: 24px;
+        spacing: 26px;
+        // ---- header
+        HorizontalLayout {
+            spacing: 14px;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 8px;
+                background: Theme.fill;
+                Icon {
+                    name: Ui.hd-icon;
+                    size: 24px;
+                    color: Theme.accent-text;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+                Text {
+                    text: Ui.hd-title;
+                    font-size: 20px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                TextInput {
+                    text: Ui.hd-sub;
+                    read-only: true;
+                    single-line: true;
+                    font-size: 12px;
+                    color: Theme.secondary;
+                    selection-background-color: Theme.accent.with-alpha(0.35);
+                }
+            }
+            if Ui.hd-cal: Btn {
+                y: (parent.height - self.height) / 2;
+                text: T.s("Colour calibration");
+                icon: "tune";
+                tip: T.s("Fix a tint: make white look white");
+                clicked => { Ui.cal-open(); }
+            }
+            if Ui.hd-save: Btn {
+                y: (parent.height - self.height) / 2;
+                text: T.s("Save to device");
+                icon: "save_alt";
+                tip: T.s("Store this lighting in the controller's memory, so it stays without NLightin");
+                clicked => { Ui.save-device(); }
+            }
+        }
+        // ---- ARGB headers still at 0 LEDs ("All devices")
+        for b[i] in Ui.banners: Rectangle {
+            border-radius: 8px;
+            background: Theme.orange.with-alpha(0.12);
+            border-width: 1px;
+            border-color: Theme.orange.with-alpha(0.4);
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                Icon {
+                    name: "wind_power";
+                    size: 20px;
+                    color: Theme.orange;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: b;
+                    font-size: 13px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                Btn {
+                    y: (parent.height - self.height) / 2;
+                    text: T.s("Set up");
+                    primary: true;
+                    clicked => { Ui.banner-setup(i); }
+                }
+            }
+        }
+        // ---- zone: its own name
+        if Ui.view == "zone": Section {
+            title: T.s("Name");
+            HorizontalLayout {
+                alignment: start;
+                Field {
+                    width: 280px;
+                    text <=> Ui.zone-name;
+                    hint: Ui.zone-hint;
+                    accepted(t) => { Ui.zone-name-commit(t); }
+                    focus-lost(t) => { Ui.zone-name-commit(t); }
+                }
+            }
+        }
+        if Ui.show-color: Section {
+            title: T.s("Colour");
+            ColourPicker { }
+        }
+        if Ui.show-bright: Section {
+            title: T.s("Brightness");
+            PlainSlider {
+                value: Ui.bright;
+                divisions: 20;
+                released(v) => { Ui.bright-released(v); }
+            }
+        }
+        // ---- zones apart (cooler / fans on the board's headers)
+        if Ui.show-zones: Section {
+            title: T.s("Zones");
+            VerticalLayout {
+                spacing: 8px;
+                SwitchRow {
+                    text: T.s("Separate colour for each zone");
+                    sub: Ui.split-sub;
+                    checked: Ui.split;
+                    toggled(v) => { Ui.split-toggled(v); }
+                }
+                for z[i] in Ui.zone-rows: HoverRect {
+                    height: 40px;
+                    border-radius: 6px;
+                    background: self.hovered ? Theme.text.with-alpha(0.05) : Theme.fill;
+                    cursor: pointer;
+                    clicked => { Ui.zone-open(i); }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        Swatch {
+                            tint: z.tint;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: z.title;
+                            font-size: 13px;
+                            color: Theme.text;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: z.sub;
+                            font-size: 12px;
+                            color: Theme.tertiary;
+                            vertical-alignment: center;
+                        }
+                        Icon {
+                            name: "chevron_right";
+                            size: 18px;
+                            color: Theme.tertiary;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+            }
+        }
+        if Ui.show-effects: Section {
+            title: T.s("Effect");
+            FlexboxLayout {
+                spacing: 8px;
+                for c[i] in Ui.chips: Chip {
+                    text: c.text;
+                    icon: c.icon;
+                    on: c.on;
+                    clicked => { Ui.chip(i); }
+                }
+            }
+        }
+        Section {
+            title: T.s("Preview");
+            PreviewBox { }
+        }
+        if Ui.show-speed: Section {
+            title: T.s("Speed");
+            PlainSlider {
+                value: Ui.speed;
+                divisions: 20;
+                released(v) => { Ui.speed-released(v); }
+            }
+        }
+        if Ui.dir-options.length > 0: Section {
+            title: T.s("Direction");
+            HorizontalLayout {
+                alignment: start;
+                Segmented {
+                    width: 360px;
+                    options: Ui.dir-options;
+                    current: Ui.dir-current;
+                    picked(i) => { Ui.dir-picked(i); }
+                }
+            }
+        }
+        // ---- fans and strips: LED count of the ARGB headers
+        if Ui.headers.length > 0: Section {
+            title: T.s("Fans and strips (ARGB headers)");
+            VerticalLayout {
+                spacing: 10px;
+                for h[i] in Ui.headers: HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    Icon {
+                        name: "wind_power";
+                        size: 18px;
+                        color: h.zero ? Theme.orange : Theme.secondary;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        width: 110px;
+                        text: h.name;
+                        font-size: 13px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Field {
+                        width: 90px;
+                        text: h.leds;
+                        input-type: InputType.number;
+                        accepted(t) => { Ui.header-commit(i, t); }
+                        focus-lost(t) => { Ui.header-commit(i, t); }
+                    }
+                    Text {
+                        text: h.hint;
+                        font-size: 12px;
+                        color: Theme.secondary;
+                        vertical-alignment: center;
+                    }
+                    for c[j] in h.chips: Chip {
+                        y: (parent.height - self.height) / 2;
+                        text: c.text;
+                        on: c.on;
+                        clicked => { Ui.header-chip(i, j); }
+                    }
+                }
+                Text {
+                    text: Ui.headers-help;
+                    font-size: 12px;
+                    color: Theme.tertiary;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if Ui.footnote != "": Text {
+            text: Ui.footnote;
+            font-size: 12px;
+            color: Theme.tertiary;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "NLightin";
+    icon: @image-url("../../../assets/logos/nlightin.svg");
+    preferred-width: 1180px;
+    preferred-height: 780px;
+    min-width: 940px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-size: 13px;
+    forward-focus: keys;
+
+    public function focus-keys() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if Ui.key(event) {
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            spacing: 0px;
+            // ---- top bar -----------------------------------------------------
+            Rectangle {
+                height: 52px;
+                background: Theme.bg;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 10px;
+                    Logo {
+                        size: 26px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: "NLightin";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        height: 26px;
+                        width: pill.preferred-width;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 12px;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.divider;
+                        pill := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 7px;
+                            Rectangle {
+                                width: 7px;
+                                height: 7px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: Ui.status-dot;
+                            }
+                            Text {
+                                text: Ui.status-text;
+                                font-size: 12px;
+                                color: Theme.secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    ToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: "refresh";
+                        tint: Theme.secondary;
+                        tip: T.s("Rescan devices (F5)");
+                        clicked => { Ui.rescan(); }
+                    }
+                    ToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: "power_settings_new";
+                        tint: Theme.secondary;
+                        enabled: Ui.ready;
+                        tip: T.s("Turn all lighting off");
+                        clicked => { Ui.all-off(); }
+                    }
+                    ToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: "settings";
+                        outlined: true;
+                        tint: Theme.secondary;
+                        tip: T.s("Settings");
+                        clicked => { Ui.open-settings(); }
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.divider;
+            }
+            // ---- body --------------------------------------------------------
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 0px;
+                Rectangle {
+                    width: 290px;
+                    background: Theme.card;
+                    ScrollView {
+                        VerticalLayout {
+                            width: parent.width;
+                            padding: 8px;
+                            spacing: 2px;
+                            alignment: start;
+                            for it[i] in Ui.list: Rectangle {
+                                if it.kind == "label": Label {
+                                    x: 10px;
+                                    y: parent.height - self.height - 4px;
+                                    text: it.title;
+                                }
+                                height: it.kind == "label" ? (i == 0 ? 28px : 36px) : it.kind == "row" ? 52px : it.kind == "profile" ? 34px : it.kind == "add" ? 42px : 30px;
+                                if it.kind == "none": Text {
+                                    x: 10px;
+                                    text: it.title;
+                                    font-size: 12px;
+                                    color: Theme.secondary;
+                                    vertical-alignment: center;
+                                }
+                                if it.kind == "row": HoverRect {
+                                    border-radius: 6px;
+                                    selected: it.selected;
+                                    selected-color: Theme.accent.with-alpha(0.14);
+                                    clicked => { Ui.list-clicked(i); }
+                                    HorizontalLayout {
+                                        padding-left: it.indent ? 28px : 10px;
+                                        padding-right: 10px;
+                                        spacing: 10px;
+                                        Rectangle {
+                                            width: 32px;
+                                            height: 32px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 6px;
+                                            background: Theme.fill;
+                                            Icon {
+                                                name: it.icon;
+                                                size: 18px;
+                                                color: it.selected ? Theme.accent-text : Theme.secondary;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 1px;
+                                            Text {
+                                                text: it.title;
+                                                font-size: 13px;
+                                                color: Theme.text;
+                                                font-weight: it.selected ? 600 : 400;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: it.sub;
+                                                font-size: 12px;
+                                                color: Theme.secondary;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        MarkerDot {
+                                            m: it.marker;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                    }
+                                }
+                                if it.kind == "profile": HoverRect {
+                                    border-radius: 6px;
+                                    clicked => { Ui.list-clicked(i); }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 2px;
+                                        spacing: 8px;
+                                        Icon {
+                                            name: "bookmark_border";
+                                            size: 16px;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: it.title;
+                                            font-size: 13px;
+                                            color: Theme.text;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
+                                        ToolButton {
+                                            y: (parent.height - self.height) / 2;
+                                            size: 30px;
+                                            icon: "close";
+                                            icon-size: 14px;
+                                            tint: Theme.tertiary;
+                                            tip: T.s("Delete profile");
+                                            clicked => { Ui.profile-delete(i); }
+                                        }
+                                    }
+                                }
+                                if it.kind == "add": HorizontalLayout {
+                                    padding-left: 4px;
+                                    padding-top: 2px;
+                                    alignment: start;
+                                    TextBtn {
+                                        text: it.title;
+                                        icon: "add";
+                                        clicked => { Ui.list-clicked(i); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 1px;
+                    background: Theme.divider;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Theme.card;
+                    if Ui.view == "connecting": VerticalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Logo {
+                                size: 64px;
+                            }
+                        }
+                        Text {
+                            text: T.s("Looking for your lighting");
+                            font-size: 18px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: Ui.progress;
+                            font-size: 13px;
+                            color: Theme.secondary;
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            LinearProgress {
+                                width: 220px;
+                            }
+                        }
+                    }
+                    if Ui.view == "message": MessageView { }
+                    if Ui.view == "device" || Ui.view == "zone": DeviceView { }
+                }
+            }
+            // ---- status bar --------------------------------------------------
+            Rectangle {
+                height: 1px;
+                background: Theme.divider;
+            }
+            Rectangle {
+                height: 25px;
+                background: Theme.bg;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 16px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Ui.status-left;
+                        font-size: 12px;
+                        color: Theme.secondary;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: Ui.status-admin;
+                        font-size: 12px;
+                        color: Ui.admin ? Theme.secondary : Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- dialogs -----------------------------------------------------------------
+    if Ui.dialog == "settings": ScopeDialog {
+        title: T.s("Settings");
+        icon: "settings";
+        icon-outlined: true;
+        content-width: 480px;
+        actions: [{ text: T.s("Close"), primary: true, danger: false, enabled: true }];
+        action(i) => { Ui.dialog-close(); }
+        VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: T.s("Theme");
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Segmented {
+                options: [T.s("System"), T.s("Light"), T.s("Dark")];
+                current: Ui.set-mode;
+                picked(i) => { Ui.set-mode-picked(i); }
+            }
+            Rectangle {
+                height: 6px;
+            }
+            Text {
+                text: T.s("Accent colour");
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Segmented {
+                options: [T.s("Colour"), T.s("Monochrome")];
+                current: Ui.set-accent;
+                picked(i) => { Ui.set-accent-picked(i); }
+            }
+            if Ui.set-color: HorizontalLayout {
+                spacing: 8px;
+                Swatch {
+                    tint: Ui.set-swatch;
+                    y: (parent.height - 16px) / 2;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Btn {
+                    text: T.s("Change…");
+                    clicked => { Ui.set-change(); }
+                }
+                Btn {
+                    text: T.s("Reset");
+                    enabled: Ui.set-can-reset;
+                    clicked => { Ui.set-reset(); }
+                }
+            }
+            Rectangle {
+                height: 6px;
+            }
+            Text {
+                text: T.s("Language");
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Segmented {
+                options: [T.s("System"), "Русский", "Українська", "Español", "中文", "English"];
+                current: Ui.set-lang;
+                picked(i) => { Ui.set-lang-picked(i); }
+            }
+            Rectangle {
+                height: 10px;
+            }
+            SwitchRow {
+                text: T.s("Turn the lighting on at Windows startup");
+                sub: T.s("A system task restores the last lighting at boot, before sign-in, and after waking from sleep. No window.");
+                checked: Ui.set-autostart;
+                toggled(v) => { Ui.set-autostart-toggled(v); }
+            }
+            SwitchRow {
+                text: T.s("Show mice, headsets and other peripherals");
+                sub: T.s("Keyboards are never shown.");
+                checked: Ui.set-peripherals;
+                toggled(v) => { Ui.set-peripherals-toggled(v); }
+            }
+            SwitchRow {
+                text: T.s("Demo mode");
+                sub: T.s("Made-up devices to try NLightin without RGB hardware. Nothing is sent to the hardware; your own lighting settings are kept.");
+                checked: Ui.set-demo;
+                toggled(v) => { Ui.set-demo-toggled(v); }
+            }
+            Rectangle {
+                height: 10px;
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.divider;
+            }
+            Text {
+                text: Ui.set-openrgb;
+                font-size: 12px;
+                color: Theme.tertiary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: Ui.set-pawn;
+                    font-size: 12px;
+                    color: Theme.tertiary;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                if !Ui.set-pawn-ok: TextBtn {
+                    text: T.s("Get PawnIO");
+                    font-size: 13px;
+                    clicked => { Ui.get-pawnio(); }
+                }
+            }
+            Text {
+                text: Ui.set-admin;
+                font-size: 12px;
+                color: Theme.tertiary;
+                wrap: word-wrap;
+            }
+            TextInput {
+                text: Ui.set-about;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: 12px;
+                color: Theme.tertiary;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+            }
+        }
+    }
+    if Ui.dialog == "profile": ScopeDialog {
+        title: T.s("Save as profile");
+        icon: "bookmark_border";
+        content-width: 360px;
+        actions: [{ text: T.s("Cancel"), primary: false, danger: false, enabled: true }, { text: T.s("Save"), primary: true, danger: false, enabled: true }];
+        action(i) => {
+            if i == 1 {
+                Ui.profile-save(Ui.profile-name);
+            } else {
+                Ui.dialog-close();
+            }
+        }
+        name := Field {
+            hint: T.s("Profile name");
+            text <=> Ui.profile-name;
+            accepted(t) => { Ui.profile-save(t); }
+            init => { self.grab-focus(); }
+        }
+    }
+    if Ui.dialog == "cal": ScopeDialog {
+        title: T.s("Colour calibration");
+        closable: true;
+        content-width: 540px;
+        actions: [{ text: T.s("OK"), primary: true, danger: false, enabled: true }, { text: T.s("Calibrate again"), primary: false, danger: false, enabled: true }];
+        action(i) => {
+            if i == 0 {
+                Ui.cal-ok();
+            } else {
+                Ui.cal-again();
+            }
+        }
+        close => { Ui.cal-close(); }
+        VerticalLayout {
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 18px;
+                Rectangle {
+                    width: 72px;
+                    height: 72px;
+                    border-radius: 10px;
+                    background: #FFFFFF;
+                    border-width: 1px;
+                    border-color: Theme.text.with-alpha(0.12);
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: T.s("White");
+                        font-size: 13px;
+                        color: Theme.secondary;
+                    }
+                    Text {
+                        text: T.s("Does the lighting lean towards a colour?");
+                        font-size: 17px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Text {
+                text: Ui.cal-body;
+                font-size: 12px;
+                color: Theme.tertiary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                for c[i] in Ui.cal: Rectangle {
+                    horizontal-stretch: 1;
+                    height: 42px;
+                    border-radius: 6px;
+                    background: c.on ? Theme.accent.with-alpha(0.16) : Theme.fill;
+                    border-width: 1px;
+                    border-color: c.on ? Theme.accent : transparent;
+                    animate background, border-color { duration: Motion.fast; }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 14px;
+                            height: 14px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 3px;
+                            background: c.tint;
+                        }
+                        Text {
+                            text: c.text;
+                            font-size: 13px;
+                            color: Theme.text;
+                            font-weight: c.on ? 600 : 400;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Ui.cal-toggle(i); }
+                    }
+                }
+            }
+            for c[i] in Ui.cal: VerticalLayout {
+                spacing: 2px;
+                if c.on: Text {
+                    text: c.text;
+                    font-size: 13px;
+                    color: Theme.text;
+                }
+                if c.on: HorizontalLayout {
+                    spacing: 12px;
+                    PlainSlider {
+                        horizontal-stretch: 1;
+                        value: c.pct;
+                        show-label: false;
+                        moved(v) => { Ui.cal-moved(i, v); }
+                        released(v) => { Ui.cal-released(i, v); }
+                    }
+                    Text {
+                        width: 44px;
+                        text: round(c.pct) + "%";
+                        font-size: 13px;
+                        color: Theme.text;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Text {
+                text: T.s("Applies to every colour on this device. Rainbow and colour-cycle effects are generated by the device itself and stay uncorrected.");
+                font-size: 12px;
+                color: Theme.tertiary;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if Ui.picker-open: ScopeDialog {
+        title: T.s("Choose accent colour");
+        icon: "palette";
+        icon-outlined: true;
+        content-width: 524px;
+        actions: [{ text: T.s("Cancel"), primary: false, danger: false, enabled: true }, { text: T.s("Apply"), primary: true, danger: false, enabled: true }];
+        action(i) => {
+            if i == 1 {
+                Ui.picker-apply();
+            } else {
+                Ui.picker-cancel();
+            }
+        }
+        VerticalLayout {
+            spacing: 14px;
+            AccentPicker { }
+            Text {
+                text: T.s("On the light theme the colour is deepened and on the dark one lifted if it would be hard to read.");
+                font-size: 12px;
+                color: Theme.secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // ---- toast -------------------------------------------------------------------
+    Toast {
+        area-w: root.width;
+        area-h: root.height;
+        text: Ui.toast-text;
+        ok: Ui.toast-ok;
+        shown: Ui.toast-shown;
+    }
+}
