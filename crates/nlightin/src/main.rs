@@ -232,7 +232,7 @@ struct State {
     // ---- popups
     toast_gen: u64,
     picker: scope_common::picker::Shared,
-    picker_show: Option<Rc<dyn Fn(&scope_common::picker::Picker)>>,
+    picker_show: Option<scope_common::picker::Show>,
     system_dark: bool,
 }
 

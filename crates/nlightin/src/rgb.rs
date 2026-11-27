@@ -379,8 +379,11 @@ fn rgb3(h: &str) -> [u8; 3] {
     [r, g, b]
 }
 
+/// A mode to send: its index, the mode and, for a per-LED mode, the LED colours.
+pub type BuiltMode = (i32, openrgb::RawMode, Option<Vec<[u8; 3]>>);
+
 /// The OpenRGB mode (and LED colours, for a per-LED mode) that shows `state`.
-pub fn build_mode(c: &Controller, state: &HwState, ver: u32) -> Result<(i32, openrgb::RawMode, Option<Vec<[u8; 3]>>), String> {
+pub fn build_mode(c: &Controller, state: &HwState, ver: u32) -> Result<BuiltMode, String> {
     let index = c.modes.iter().position(|m| m.name == state.mode).ok_or_else(|| format!("no mode {}", state.mode))?;
     let mut mode = c.modes[index].clone();
     if mode.has(flags::HAS_SPEED) {
@@ -610,12 +613,11 @@ impl Backend for OpenRgb {
             std::thread::sleep(left);
         }
         self.client = None;
-        if let Some(mut p) = self.proc.take() {
-            if matches!(p.try_wait(), Ok(None)) {
+        if let Some(mut p) = self.proc.take()
+            && matches!(p.try_wait(), Ok(None)) {
                 let _ = p.kill();
                 let _ = p.wait();
             }
-        }
         self.job = None;
         self.controllers.clear();
     }
