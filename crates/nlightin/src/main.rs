@@ -22,6 +22,10 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod autostart;
+#[cfg(not(windows))]
+#[path = "autostart_linux.rs"]
 mod autostart;
 mod config;
 mod openrgb;
@@ -135,8 +139,17 @@ fn preview_colors(effect: &str, color: &str, n: usize, t: f64, brightness: f64) 
     }
 }
 
+/// Linux has no admin / PawnIO split: SMBus access through i2c-dev is what counts.
+const LINUX: bool = cfg!(not(windows));
+
+/// Windows: running as administrator. Linux: root or SMBus access (i2c-dev + udev rules).
 fn detect_admin() -> bool {
-    win::is_admin()
+    win::is_admin() || (LINUX && rgb::pawnio_installed())
+}
+
+/// PawnIO's page on Windows, OpenRGB's SMBus / udev notes on Linux.
+fn smbus_url() -> &'static str {
+    if LINUX { rgb::SMBUS_URL } else { rgb::PAWNIO_URL }
 }
 
 // ---------------------------------------------------------------------------
@@ -775,7 +788,12 @@ impl Ctx {
     }
 
     fn choose_openrgb(&self) {
-        let Some(path) = rfd::FileDialog::new().set_title(tr!("Choose OpenRGB.exe")).add_filter("OpenRGB", &["exe"]).pick_file() else { return };
+        let dialog = if LINUX {
+            rfd::FileDialog::new().set_title(tr!("Choose OpenRGB"))
+        } else {
+            rfd::FileDialog::new().set_title(tr!("Choose OpenRGB.exe")).add_filter("OpenRGB", &["exe"])
+        };
+        let Some(path) = dialog.pick_file() else { return };
         self.st.borrow_mut().settings.openrgb = path.display().to_string();
         self.save();
         let demo = self.st.borrow().real_lighting.is_some();
@@ -1230,8 +1248,13 @@ impl Ctx {
         ui.set_set_openrgb(ss(tr!("OpenRGB: {path}", path = exe)));
         let pawn = rgb::pawnio_installed();
         ui.set_set_pawn_ok(pawn);
-        ui.set_set_pawn(ss(if pawn { tr!("PawnIO driver: installed") } else { tr!("PawnIO driver: not installed (needed for RAM and some boards)") }));
-        ui.set_set_admin(ss(if st.admin { tr!("Administrator: yes") } else { tr!("Administrator: no — RAM and some boards won't show up") }));
+        if LINUX {
+            ui.set_set_pawn(ss(if pawn { tr!("SMBus access (i2c-dev): yes") } else { tr!("SMBus access (i2c-dev): no — needed for RAM and some boards") }));
+            ui.set_set_admin(ss(tr!("Administrator rights are not needed: OpenRGB's udev rules give access to the devices.")));
+        } else {
+            ui.set_set_pawn(ss(if pawn { tr!("PawnIO driver: installed") } else { tr!("PawnIO driver: not installed (needed for RAM and some boards)") }));
+            ui.set_set_admin(ss(if st.admin { tr!("Administrator: yes") } else { tr!("Administrator: no — RAM and some boards won't show up") }));
+        }
         ui.set_set_about(ss(format!(
             "{APP_NAME} {APP_VERSION} · by bpsx444 · Rust · Slint 1.19 · {}",
             tr!("Settings: {path}", path = st.settings_path.display())
@@ -1249,6 +1272,7 @@ impl Ctx {
                         c.toast(&if want { tr!("Lighting will be turned on at startup") } else { tr!("Startup task removed") }, true);
                     }
                     Err(autostart::Error::NotInstalled(_)) => c.toast(&tr!("Install NLightin first: the startup task only runs the installed copy."), false),
+                    Err(e) if LINUX => c.toast(&tr!("Couldn't change autostart: {err}", err = e), false),
                     Err(e) => c.toast(&tr!("Couldn't change the startup task (run as administrator): {err}", err = e), false),
                 }
                 c.render_settings();
@@ -1301,7 +1325,7 @@ impl Ctx {
             Some(MsgAct::Choose) => self.choose_openrgb(),
             Some(MsgAct::Rescan) => self.rescan(),
             Some(MsgAct::PawnIo) => {
-                win::shell_open(rgb::PAWNIO_URL);
+                win::shell_open(smbus_url());
             }
             None => {}
         }
@@ -1325,12 +1349,16 @@ impl Ctx {
             (st.error.clone(), st.detail.clone())
         };
         let retry = (tr!("Try again"), true, "", MsgAct::Retry);
-        let choose = (tr!("Choose OpenRGB.exe…"), false, "", MsgAct::Choose);
+        let choose = (if LINUX { tr!("Choose OpenRGB…") } else { tr!("Choose OpenRGB.exe…") }, false, "", MsgAct::Choose);
         if code == "not_found" {
             self.show_message(
                 "search_off",
                 &tr!("OpenRGB not found"),
-                &tr!("NLightin uses OpenRGB to talk to the lighting hardware. Reinstall NLightin (the installer brings OpenRGB along), install OpenRGB yourself, or point to OpenRGB.exe."),
+                &if LINUX {
+                    tr!("NLightin uses OpenRGB to talk to the lighting hardware. Install OpenRGB (for example: sudo pacman -S openrgb), put an OpenRGB AppImage next to NLightin, or point to the openrgb binary.")
+                } else {
+                    tr!("NLightin uses OpenRGB to talk to the lighting hardware. Reinstall NLightin (the installer brings OpenRGB along), install OpenRGB yourself, or point to OpenRGB.exe.")
+                },
                 "",
                 vec![(tr!("Download OpenRGB"), false, "open_in_new", MsgAct::Download), choose, retry],
             );
@@ -1352,18 +1380,24 @@ impl Ctx {
         };
         let pawn = rgb::pawnio_installed();
         let mut hints = vec![tr!("Close MSI Center / Mystic Light and other RGB apps, then rescan.")];
-        if !admin {
-            hints.push(tr!("Run NLightin as administrator — RAM and some boards need it."));
-        }
-        if !pawn {
-            hints.push(tr!("Install the PawnIO driver for RAM and older motherboards."));
+        if LINUX {
+            if !pawn {
+                hints.push(tr!("For RAM and some boards: load i2c-dev (sudo modprobe i2c-dev) and install OpenRGB's udev rules."));
+            }
+        } else {
+            if !admin {
+                hints.push(tr!("Run NLightin as administrator — RAM and some boards need it."));
+            }
+            if !pawn {
+                hints.push(tr!("Install the PawnIO driver for RAM and older motherboards."));
+            }
         }
         if hidden > 0 {
             hints.push(tr!("{n} keyboards / peripherals are hidden on purpose.", n = hidden));
         }
         let mut buttons = vec![(tr!("Rescan"), true, "", MsgAct::Rescan)];
         if !pawn {
-            buttons.insert(0, (tr!("Get PawnIO"), false, "open_in_new", MsgAct::PawnIo));
+            buttons.insert(0, (if LINUX { tr!("SMBus setup") } else { tr!("Get PawnIO") }, false, "open_in_new", MsgAct::PawnIo));
         }
         let body = hints.iter().map(|h| format!("• {h}")).collect::<Vec<_>>().join("\n");
         self.show_message("lightbulb_outline", &tr!("No lighting devices found"), &body, "", buttons);
@@ -1390,8 +1424,14 @@ impl Ctx {
         ui.set_status_text(ss(text));
         ui.set_ready(ready);
         ui.set_admin(st.admin);
+        ui.set_linux(LINUX);
         ui.set_status_left(ss(if st.status.is_empty() { tr!("Ready") } else { st.status.clone() }));
-        ui.set_status_admin(ss(if st.admin { tr!("Administrator") } else { tr!("Limited mode — run as administrator for RAM and some boards") }));
+        ui.set_status_admin(ss(match (LINUX, st.admin) {
+            (true, true) => tr!("Full access"),
+            (true, false) => tr!("Limited mode — no SMBus access for RAM and some boards"),
+            (false, true) => tr!("Administrator"),
+            (false, false) => tr!("Limited mode — run as administrator for RAM and some boards"),
+        }));
     }
 
     fn render_list(&self) {
@@ -1832,7 +1872,7 @@ impl Ctx {
             c.render_settings();
         });
         on!(on_get_pawnio, |_c| {
-            win::shell_open(rgb::PAWNIO_URL);
+            win::shell_open(smbus_url());
         });
         on!(on_profile_save, |c, n| c.save_profile(&n));
         on!(on_cal_toggle, |c, i| c.cal_toggle(i as usize));

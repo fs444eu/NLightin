@@ -1,8 +1,8 @@
 //! Lighting backend (rgb.py).
 //!
 //! NLightin never touches the hardware itself: OpenRGB detects the devices and drives
-//! them. This module finds OpenRGB.exe, starts it headless as an SDK server (inside a
-//! job object, so it exits together with NLightin), connects with [`openrgb::Client`]
+//! them. This module finds OpenRGB, starts it headless as an SDK server (on Windows inside
+//! a job object, so it exits together with NLightin), connects with [`openrgb::Client`]
 //! and turns NLightin's per-device state ([`HwState`]) into OpenRGB modes. Speed and
 //! brightness are 0..100 % of the device's range; when a mode has no hardware
 //! brightness, the colour itself is dimmed. In a per-LED mode, `zone_colors` gives
@@ -14,12 +14,14 @@
 
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, TcpStream};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use scope_common::palette::{self, hex_to_rgb, py_round};
+#[cfg(windows)]
 use scope_common::win;
 
 use crate::openrgb::{self, Client, Controller, color_mode, flags};
@@ -28,6 +30,8 @@ pub const HOST: [u8; 4] = [127, 0, 0, 1];
 pub const PORT: u16 = 6742;
 pub const OPENRGB_URL: &str = "https://openrgb.org/releases.html";
 pub const PAWNIO_URL: &str = "https://pawnio.eu/";
+/// OpenRGB's Linux notes: i2c-dev, udev rules, SMBus access.
+pub const SMBUS_URL: &str = "https://openrgb.org/udev.html";
 /// Folder with OpenRGB.exe next to NLightin.exe.
 pub const OPENRGB_DIR: &str = "OpenRGB";
 /// OpenRGB lives on this long after the last write (it writes from its own thread).
@@ -263,6 +267,7 @@ pub fn app_folder() -> PathBuf {
 
 /// OpenRGB.exe: the user's choice, the copy installed with NLightin, the build folder,
 /// then a regular OpenRGB install.
+#[cfg(windows)]
 pub fn find_openrgb(custom: &str) -> Option<PathBuf> {
     let here = app_folder();
     let mut candidates = vec![PathBuf::from(custom), here.join(OPENRGB_DIR).join("OpenRGB.exe"), here.join("NLightin Installer").join(OPENRGB_DIR).join("OpenRGB.exe")];
@@ -282,6 +287,7 @@ pub fn find_openrgb(custom: &str) -> Option<PathBuf> {
 
 /// OpenRGB.exe for the SYSTEM task. Never the path from settings.json: the user's
 /// programs can write that file, so whatever it names would run as SYSTEM.
+#[cfg(windows)]
 pub fn trusted_openrgb() -> Option<PathBuf> {
     let mut candidates = vec![app_folder().join(OPENRGB_DIR).join("OpenRGB.exe")];
     if let Some(base) = std::env::var_os("ProgramFiles") {
@@ -293,19 +299,90 @@ pub fn trusted_openrgb() -> Option<PathBuf> {
 /// OpenRGB config and log of the SYSTEM task: inside the app folder (Program Files,
 /// where only administrators write). OpenRGB can load plugins from its config folder,
 /// and a log in the user's folder could be a link to a system file.
+#[cfg(windows)]
 pub fn system_dir() -> PathBuf {
     app_folder().join("system")
 }
 
 /// PawnIO is the kernel driver OpenRGB uses for SMBus (RAM, some boards).
+#[cfg(windows)]
 pub fn pawnio_installed() -> bool {
     use winreg::enums::HKEY_LOCAL_MACHINE;
     winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SYSTEM\CurrentControlSet\Services\PawnIO").is_ok()
 }
 
 /// Memory sticks Windows sees (SPD), or 0 when it can't tell.
+#[cfg(windows)]
 pub fn installed_dimms() -> usize {
     win::powershell("(Get-CimInstance Win32_PhysicalMemory | Measure-Object).Count", Duration::from_secs(15)).trim().parse().unwrap_or(0)
+}
+
+// ---- Linux -------------------------------------------------------------------------------
+/// `openrgb`: the user's choice, a copy next to NLightin (binary or AppImage), then PATH.
+#[cfg(not(windows))]
+pub fn find_openrgb(custom: &str) -> Option<PathBuf> {
+    let here = app_folder();
+    let mut candidates = vec![PathBuf::from(custom), here.join("openrgb"), here.join(OPENRGB_DIR).join("openrgb")];
+    if let Ok(dir) = std::fs::read_dir(&here) {
+        let mut images: Vec<PathBuf> = dir
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).is_some_and(|n| n.starts_with("openrgb") && n.ends_with(".appimage")))
+            .collect();
+        images.sort();
+        candidates.extend(images.into_iter().rev()); // newest version first
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        candidates.extend(std::env::split_paths(&path).map(|d| d.join("openrgb")));
+    }
+    candidates.extend(["/usr/bin/openrgb", "/usr/local/bin/openrgb"].map(PathBuf::from));
+    candidates.into_iter().find(|c| !c.as_os_str().is_empty() && is_executable(c))
+}
+
+#[cfg(not(windows))]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+}
+
+/// `--apply` runs as the user on Linux (XDG autostart): no SYSTEM to guard against,
+/// the same search as the window.
+#[cfg(not(windows))]
+pub fn trusted_openrgb() -> Option<PathBuf> {
+    find_openrgb("")
+}
+
+/// OpenRGB config and log of `--apply`: ~/.config/nlightin/system.
+#[cfg(not(windows))]
+pub fn system_dir() -> PathBuf {
+    scope_common::settings::data_dir("NLightin").join("system")
+}
+
+/// The Linux counterpart of PawnIO: SMBus through i2c-dev. True when some /dev/i2c-*
+/// opens for read + write (module i2c-dev loaded, OpenRGB's udev rules or root).
+#[cfg(not(windows))]
+pub fn pawnio_installed() -> bool {
+    let Ok(dir) = std::fs::read_dir("/dev") else { return false };
+    dir.flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("i2c-"))
+        .any(|e| std::fs::OpenOptions::new().read(true).write(true).open(e.path()).is_ok())
+}
+
+/// Memory sticks from systemd-udev's DMI properties (MEMORY_DEVICE_<n>_SIZE, readable
+/// without root), or 0 when it can't tell.
+#[cfg(not(windows))]
+pub fn installed_dimms() -> usize {
+    let out = scope_common::win::output("udevadm", &["info", "-q", "property", "-p", "/sys/devices/virtual/dmi/id"]);
+    dimms_from_udev(&out)
+}
+
+#[cfg(not(windows))]
+fn dimms_from_udev(props: &str) -> usize {
+    props
+        .lines()
+        .filter_map(|l| l.strip_prefix("MEMORY_DEVICE_")?.split_once("_SIZE="))
+        .filter(|(n, size)| n.chars().all(|c| c.is_ascii_digit()) && size.trim().parse::<u64>().unwrap_or(0) > 0)
+        .count()
 }
 
 fn addr() -> SocketAddr {
@@ -317,8 +394,10 @@ pub fn port_open() -> bool {
 }
 
 /// A job object that Windows kills `child` with when this process exits.
+#[cfg(windows)]
 struct Job(isize);
 
+#[cfg(windows)]
 impl Job {
     fn kill_with_us(child: &Child) -> Option<Job> {
         use std::os::windows::io::AsRawHandle;
@@ -345,10 +424,36 @@ impl Job {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Job {
     fn drop(&mut self) {
         unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0 as _) };
     }
+}
+
+/// Linux: nothing like a job object. A parent-death signal won't do either: it fires
+/// when the spawning *thread* ends, and OpenRGB is started from a worker thread. On a
+/// normal exit main() closes the backend (which stops OpenRGB); after a crash the next
+/// start finds the server still up and connects to it as an external one.
+#[cfg(not(windows))]
+struct Job;
+
+#[cfg(not(windows))]
+impl Job {
+    fn kill_with_us(_child: &Child) -> Option<Job> {
+        None
+    }
+}
+
+/// Windows: no console window for OpenRGB.
+#[cfg(windows)]
+fn no_console(cmd: &mut Command) -> &mut Command {
+    cmd.creation_flags(win::NO_WINDOW)
+}
+
+#[cfg(not(windows))]
+fn no_console(cmd: &mut Command) -> &mut Command {
+    cmd
 }
 
 // ---------------------------------------------------------------------------
@@ -487,7 +592,7 @@ pub trait Backend: Send {
     /// Set one device to `state`; `save` also stores it in the controller.
     fn apply(&mut self, key: &str, state: &HwState, save: bool) -> Result<(), String>;
     fn dimms(&self) -> usize;
-    /// "C:\...\OpenRGB.exe", "(demo)", or "" when connected to someone else's server.
+    /// "C:\...\OpenRGB.exe" / "/usr/bin/openrgb", "(demo)", or "" when connected to someone else's server.
     fn exe(&self) -> String;
     fn external(&self) -> bool {
         false
@@ -524,14 +629,13 @@ impl OpenRgb {
         progress("starting", 0);
         let config = self.data_dir.join("openrgb");
         let _ = std::fs::create_dir_all(&config);
-        let child = Command::new(exe)
+        let child = no_console(&mut Command::new(exe))
             .args(["--server", "--server-host", "127.0.0.1", "--server-port", &PORT.to_string(), "--noautoconnect", "--config"])
             .arg(&config)
             .current_dir(exe.parent().unwrap_or(Path::new(".")))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .creation_flags(win::NO_WINDOW)
             .spawn()
             .map_err(|e| BackendError::Exited(e.to_string()))?;
         self.job = Job::kill_with_us(&child);
@@ -832,6 +936,15 @@ pub fn make_backend(data_dir: &Path, custom_exe: &str, demo: bool, trusted: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn dimms_counted_from_udev_properties() {
+        let props = "MEMORY_ARRAY_NUM_DEVICES=4\nMEMORY_DEVICE_0_SIZE=0\nMEMORY_DEVICE_1_SIZE=17179869184\n\
+                     MEMORY_DEVICE_1_SPEED_MTS=3200\nMEMORY_DEVICE_3_SIZE=17179869184\nMEMORY_DEVICE_X_SIZE=1\n";
+        assert_eq!(dimms_from_udev(props), 2);
+        assert_eq!(dimms_from_udev(""), 0);
+    }
 
     #[test]
     fn keys_drop_the_ram_addresses() {

@@ -86,6 +86,8 @@ export global Ui {
     in property <string> status-left;
     in property <string> status-admin;
     in property <bool> admin;
+    /// Linux build: sign-in autostart, SMBus instead of PawnIO.
+    in property <bool> linux;
     // ---- list
     in property <[ListItem]> list;
     // ---- detail: connecting | message | device | zone
@@ -1075,8 +1077,8 @@ export component AppWindow inherits Window {
                 height: 10px;
             }
             SwitchRow {
-                text: T.s("Turn the lighting on at Windows startup");
-                sub: T.s("A system task restores the last lighting at boot, before sign-in, and after waking from sleep. No window.");
+                text: Ui.linux ? T.s("Turn the lighting on at sign-in") : T.s("Turn the lighting on at Windows startup");
+                sub: Ui.linux ? T.s("An autostart entry restores the last lighting when you sign in. No window.") : T.s("A system task restores the last lighting at boot, before sign-in, and after waking from sleep. No window.");
                 checked: Ui.set-autostart;
                 toggled(v) => { Ui.set-autostart-toggled(v); }
             }
@@ -1116,7 +1118,7 @@ export component AppWindow inherits Window {
                     vertical-alignment: center;
                 }
                 if !Ui.set-pawn-ok: TextBtn {
-                    text: T.s("Get PawnIO");
+                    text: Ui.linux ? T.s("SMBus setup") : T.s("Get PawnIO");
                     font-size: 13px;
                     clicked => { Ui.get-pawnio(); }
                 }

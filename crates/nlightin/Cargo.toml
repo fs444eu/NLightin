@@ -16,9 +16,14 @@ slint.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
+rfd.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { workspace = true, features = ["xdg-portal", "wayland"] }
+
+[target.'cfg(windows)'.dependencies]
 winreg.workspace = true
 windows-sys.workspace = true
-rfd.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
