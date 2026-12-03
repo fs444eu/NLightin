@@ -1,5 +1,5 @@
 ﻿# (Saved as UTF-8 with BOM: Windows PowerShell reads the Cyrillic file name right only then.)
-# Builds every Windows app and its installer folder (build_installer.py of the Python apps).
+# Builds NLightin for Windows and its installer folder (build_installer.py of the Python apps).
 #
 #   powershell -ExecutionPolicy Bypass -File dist.ps1 [-OpenRgb <folder>] [-Out <folder>]
 #
@@ -7,10 +7,7 @@
 # of the OpenRGB files) it may install, so the apps are built first.
 #
 # Result in -Out (default target\dist):
-#   SpecScope Installer\     setup.exe, SpecScope.exe, Установка.txt
-#   ServiceScope Installer\  setup.exe, ServiceScope.exe, Установка.txt
-#   NLightin Installer\      setup.exe, NLightin.exe, OpenRGB\, Установка.txt
-#   MirageSetup.exe            (Mirage carries itself)
+#   NLightin Installer\     setup.exe, NLightin.exe, OpenRGB\, Установка.txt
 # Close the running apps first: a locked EXE can't be replaced.
 
 param(
@@ -34,7 +31,7 @@ Push-Location $root
 try {
     # NLightin asks for administrator on start (RAM / SMBus need it)
     Remove-Item Env:NLIGHTIN_NO_ADMIN -ErrorAction SilentlyContinue
-    Invoke-Cargo @("build", "--release", "-p", "specscope", "-p", "servicescope", "-p", "nlightin", "-p", "mirage")
+    Invoke-Cargo @("build", "--release", "-p", "nlightin")
 
     # OpenRGB for NLightin: the given folder, or what is staged already
     if ($OpenRgb) {
@@ -46,12 +43,10 @@ try {
         throw "No OpenRGB in ${staged}: run with -OpenRgb <folder of the official OpenRGB release>"
     }
     $env:OPENRGB_DIR = $staged
-    Invoke-Cargo @("build", "--release", "-p", "setup", "-p", "mirage-setup")
+    Invoke-Cargo @("build", "--release", "-p", "setup")
 
     New-Item -ItemType Directory -Force $Out | Out-Null
     $apps = @(
-        @{ Name = "SpecScope"; Id = "specscope"; OpenRgb = $false },
-        @{ Name = "ServiceScope"; Id = "servicescope"; OpenRgb = $false },
         @{ Name = "NLightin"; Id = "nlightin"; OpenRgb = $true }
     )
     foreach ($a in $apps) {
@@ -64,8 +59,6 @@ try {
         if ($a.OpenRgb) { Copy-Item -Recurse $staged (Join-Path $dir "OpenRGB") }
         Write-Host "$dir"
     }
-    Copy-Item (Join-Path $release "MirageSetup.exe") $Out
-    Write-Host (Join-Path $Out "MirageSetup.exe")
 }
 finally {
     Pop-Location
