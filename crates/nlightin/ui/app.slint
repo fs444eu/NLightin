@@ -294,7 +294,7 @@ component ColourPicker inherits VerticalLayout {
             width: 64px;
             height: 64px;
             y: 0;
-            border-radius: 10px;
+            border-radius: Theme.fluent ? 8px : 20px;
             background: Ui.color;
             border-width: 1px;
             border-color: Theme.text.with-alpha(0.12);
@@ -375,7 +375,7 @@ component ColourPicker inherits VerticalLayout {
 
 component PreviewBox inherits Rectangle {
     background: Theme.bg;
-    border-radius: 8px;
+    border-radius: Theme.r-card;
     border-width: 1px;
     border-color: Theme.divider;
     VerticalLayout {
@@ -468,7 +468,7 @@ component DeviceView inherits ScrollView {
                 width: 44px;
                 height: 44px;
                 y: (parent.height - self.height) / 2;
-                border-radius: 8px;
+                border-radius: Theme.fluent ? 8px : 14px;
                 background: Theme.fill;
                 Icon {
                     name: Ui.hd-icon;
@@ -513,7 +513,7 @@ component DeviceView inherits ScrollView {
         }
         // ---- ARGB headers still at 0 LEDs ("All devices")
         for b[i] in Ui.banners: Rectangle {
-            border-radius: 8px;
+            border-radius: Theme.r-card;
             background: Theme.orange.with-alpha(0.12);
             border-width: 1px;
             border-color: Theme.orange.with-alpha(0.4);
@@ -584,7 +584,7 @@ component DeviceView inherits ScrollView {
                 }
                 for z[i] in Ui.zone-rows: HoverRect {
                     height: 40px;
-                    border-radius: 6px;
+                    border-radius: Theme.fluent ? 4px : 20px;
                     background: self.hovered ? Theme.text.with-alpha(0.05) : Theme.fill;
                     cursor: pointer;
                     clicked => { Ui.zone-open(i); }
@@ -723,6 +723,7 @@ export component AppWindow inherits Window {
     min-width: 940px;
     min-height: 600px;
     background: Theme.bg;
+    default-font-family: Theme.font;
     default-font-size: 13px;
     forward-focus: keys;
 
@@ -845,7 +846,7 @@ export component AppWindow inherits Window {
                                     vertical-alignment: center;
                                 }
                                 if it.kind == "row": HoverRect {
-                                    border-radius: 6px;
+                                    border-radius: Theme.fluent ? 4px : 12px;
                                     selected: it.selected;
                                     selected-color: Theme.accent.with-alpha(0.14);
                                     clicked => { Ui.list-clicked(i); }
@@ -857,7 +858,7 @@ export component AppWindow inherits Window {
                                             width: 32px;
                                             height: 32px;
                                             y: (parent.height - self.height) / 2;
-                                            border-radius: 6px;
+                                            border-radius: Theme.fluent ? 4px : 10px;
                                             background: Theme.fill;
                                             Icon {
                                                 name: it.icon;
@@ -890,7 +891,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if it.kind == "profile": HoverRect {
-                                    border-radius: 6px;
+                                    border-radius: Theme.fluent ? 4px : 12px;
                                     clicked => { Ui.list-clicked(i); }
                                     HorizontalLayout {
                                         padding-left: 10px;
@@ -1179,7 +1180,7 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 72px;
                     height: 72px;
-                    border-radius: 10px;
+                    border-radius: Theme.fluent ? 8px : 24px;
                     background: #FFFFFF;
                     border-width: 1px;
                     border-color: Theme.text.with-alpha(0.12);
@@ -1213,7 +1214,7 @@ export component AppWindow inherits Window {
                 for c[i] in Ui.cal: Rectangle {
                     horizontal-stretch: 1;
                     height: 42px;
-                    border-radius: 6px;
+                    border-radius: Theme.fluent ? 4px : 21px;
                     background: c.on ? Theme.accent.with-alpha(0.16) : Theme.fill;
                     border-width: 1px;
                     border-color: c.on ? Theme.accent : transparent;
